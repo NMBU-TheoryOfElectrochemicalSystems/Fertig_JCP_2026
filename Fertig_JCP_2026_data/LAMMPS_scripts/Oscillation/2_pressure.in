@@ -1,0 +1,84 @@
+
+#--------------------------------#
+#----Pressurization of system----#
+#--------------------------------#
+
+
+variable        tmpf         equal 0.825
+units           lj
+atom_style 	full     
+bond_style      harmonic
+boundary        p p f
+variable	sig equal 1
+variable	eps_ff1 equal 1
+variable        eps_ss equal ${eps_ff1}*0.001
+variable	r_cutoff equal ${sig}*4.0
+pair_style      lj/cut/coul/cut ${r_cutoff}
+read_data       "data_init.final"
+
+
+pair_coeff      1 1 ${eps_ss} ${sig}
+pair_coeff      1 2 0.5 1.0
+pair_coeff      2 2 ${eps_ff1} ${sig}
+pair_coeff      3 * 0.0 0.0
+bond_coeff 1 10000.0 0.5
+set type 2 charge  0.2    
+set type 3 charge -0.2    
+mass   1  1.0
+mass   2  1.0
+mass   3  0.0625
+pair_modify mix arithmetic
+
+neighbor        0.5 bin
+neigh_modify    delay 5 one 50000 page 500000
+
+group           ele type 1
+group           dip  type 2 3
+
+#----Various simulation settings----#
+timestep        0.0004
+reset_timestep  0
+
+dump           system all atom 50000 dump.lammpstrj
+
+compute        tempd dip temp
+thermo          1000
+variable        current_step equal step
+
+#Finding the atoms of the right electrode
+variable zpos atom "z>30"
+group zpos variable zpos
+group top intersect ele zpos
+group bot subtract  ele top
+
+#Pressure check in the box
+region          sampbox block 0.0 12.0 0.0 12.0 15.0 40.0 units box 
+variable        volsamp equal 3600
+
+group           molinsamp dynamic all region sampbox every 50
+
+compute         stress molinsamp stress/atom NULL
+
+compute         p molinsamp reduce sum c_stress[1] c_stress[2] c_stress[3]
+
+variable        press equal -(c_p[1]+c_p[2]+c_p[3])/(3.0*${volsamp})
+
+fix             1 dip langevin ${tmpf} ${tmpf} 1.0 354135
+fix             2 dip nve
+fix             3 dip shake 0.0001 20 0 b 1
+
+#Set force on the right electrode
+fix fxforce_au bot setforce 0.0 0.0 0.0
+fix fxforce_wa top  setforce 0.0 0.0 NULL
+fix fxpressure top  aveforce 0 0 -0.03102 # 
+fix fxdrag     top  viscous 1.0
+fix fxrigid    top  rigid/nve single 
+variable top_wall equal (bound(top,zmin))
+fix 7 dip ave/time 1 250000 250000 v_press file measurements_phase.txt
+
+thermo_style    custom step c_tempd v_top_wall 
+run             3000000 
+
+write_data      "data.final" 
+
+shell           rm log.lammps

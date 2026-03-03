@@ -1,0 +1,78 @@
+log				log.prod
+
+#----------------------#
+#----VLE_production----#
+#----------------------#
+
+
+variable        tmp         equal 0.95
+units           lj
+
+atom_style 	full     
+bond_style      harmonic
+
+dimension	    3
+boundary        p p p
+neighbor        0.5 bin
+neigh_modify    every 1 delay 0 check yes
+variable	r_cutoff equal 4.0
+pair_style      lj/cut/coul/cut ${r_cutoff}
+read_data       "data_init.final"
+pair_coeff      1 1 1.0 1.0 
+pair_coeff      2 * 0.0 0.0
+
+bond_coeff 1 10000.0 0.5
+
+set type 1 charge  0.2    
+set type 2 charge -0.2    
+
+mass 1 1.0
+mass 2 0.0625
+
+
+region          vaporbox block 0.0 15.0 0.0 15.0 0.0 15.0  units box
+region          liquidbox block 0.0 15.0 0.0 15.0 35.0 65.0 units box
+variable        volvapor equal  3375
+variable        volliquid equal 6750  
+
+group dip type 1 2
+
+variable        nsub1v equal count(dip,vaporbox)/${volvapor}
+variable        nsub1l equal count(dip,liquidbox)/${volliquid}
+group           atomsinvapor dynamic all region vaporbox every 50
+group           atomsinliquid dynamic all region liquidbox every 50
+
+
+timestep        0.0002
+
+compute         stress atomsinvapor stress/atom NULL
+compute         stress2 atomsinliquid stress/atom NULL
+compute         p atomsinvapor reduce sum c_stress[1] c_stress[2] c_stress[3]
+compute         p2 atomsinliquid reduce sum c_stress2[1] c_stress2[2] c_stress2[3]
+variable        pvap equal -(c_p[1]+c_p[2]+c_p[3])/(3.0*${volvapor})
+variable        pliq equal -(c_p2[1]+c_p2[2]+c_p2[3])/(3.0*${volliquid})
+
+
+
+compute         com all com
+
+fix              mom all momentum 1 linear 1 1 1 rescale
+fix              tcom all recenter 0.5 0.5 0.5 units fraction 
+
+dump           system all atom 10000 dump_final.lammpstrj
+thermo          1000
+fix             1 dip langevin ${tmp} ${tmp} 1.0 354135
+fix             2 dip nve
+fix             3 dip shake 0.0001 20 0 b 1
+fix             7 all ave/time 1 500000 500000 v_nsub1v v_nsub1l v_pvap v_pliq file measurements_phase.txt
+run            5000000
+
+unfix            mom
+unfix            tcom
+unfix            3
+
+
+write_data      "data.final" 
+
+
+shell           rm log.lammps

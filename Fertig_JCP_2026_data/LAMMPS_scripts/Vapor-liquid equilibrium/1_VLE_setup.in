@@ -1,0 +1,97 @@
+log				log.setup
+
+#-----------------#
+#----VLE_setup----#
+#-----------------#
+
+
+variable        tmp         equal 0.95
+variable        rhoL        equal 0.71   
+variable        rhoV        equal 0.025   
+
+units           lj
+atom_style 	full     
+bond_style      harmonic
+
+dimension	    3
+boundary        p p p
+neighbor        0.5 bin
+neigh_modify    every 1 delay 0 check yes
+
+variable		sig equal 1
+
+variable        xxlo equal 0
+variable        xxhi equal 15
+variable        yylo equal 0
+variable        yyhi equal 15
+variable        zzlo equal 0
+variable        zzhi equal 100
+
+# Set substrate dimensions (defines number of particles) and create particles on lattice
+region          SimBox block ${xxlo} ${xxhi} ${yylo} ${yyhi} 0 ${zzhi}    # 0 84 0 109 0 85
+create_box      2 SimBox bond/types 1 extra/bond/per/atom 1 
+
+molecule        test dipole.mol
+
+region          liquid block 0 15 0 15 25 75  units box
+region          vapor1 block 0 15 0 15 0  25  units box
+region          vapor2 block 0 15 0 15 75 100 units box
+
+# Set fluid 
+lattice         sc ${rhoL}
+create_atoms    0 random 7988 346844 liquid mol test 454756 overlap 0.05
+
+lattice         sc ${rhoV}
+create_atoms    0 random 141 346844 vapor1 mol test 454756 overlap 0.05
+
+lattice         sc ${rhoV}
+create_atoms    0 random 141 346864 vapor2 mol test 454756 overlap 0.05
+
+# Set interaction parameters between particles
+variable	r_cutoff equal 4.0
+pair_style      lj/cut/coul/cut ${r_cutoff}
+pair_coeff      1 1 1.0 1.0 
+pair_coeff      2 * 0.0 0.0
+
+bond_coeff 1 10000.0 0.5
+
+set type 1 charge  0.2    
+set type 2 charge -0.2    
+
+mass 1 1.0
+mass 2 0.0625
+
+group dip type 1 2
+
+# Energy minimization
+minimize       1.0e-4 1.0e-6  100 1000
+reset_timestep 0
+
+#----Various simulation settings----#
+timestep        0.0002
+
+
+
+compute         com all com
+
+fix              mom all momentum 1 linear 1 1 1 rescale
+fix              tcom all recenter 0.5 0.5 0.5 units fraction 
+
+velocity       dip create ${tmp} 46542
+dump           system all atom 10000 dump_in.lammpstrj
+thermo          1000
+fix             1 dip langevin ${tmp} ${tmp} 1.0 354135
+fix             2 dip nve
+fix             3 dip shake 0.0001 20 0 b 1
+
+run            5000000
+
+unfix            mom
+unfix            tcom
+unfix            3
+
+
+write_data      "data_init.final" 
+
+
+shell           rm log.lammps

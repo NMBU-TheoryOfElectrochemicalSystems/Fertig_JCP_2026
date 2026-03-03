@@ -1,0 +1,84 @@
+log				log.parallel
+
+#------------------------------------#
+#----Setup of the simulation cell----#
+#------------------------------------#
+
+
+variable        tmpf         equal 0.825  
+variable        rho_solid   equal 1.07
+
+units           lj
+
+atom_style 	full     
+bond_style      harmonic
+
+boundary        p p f
+neighbor        0.5 bin
+neigh_modify    delay 5 one 50000 page 500000
+
+lattice            fcc ${rho_solid}
+
+variable        xxlo equal 0
+variable        xxhi equal 8 
+variable        yylo equal 0
+variable        yyhi equal 8 
+variable        zzlo equal 2.5
+variable        zzhi equal 40
+
+region          solid block ${xxlo} ${xxhi} ${yylo} ${yyhi} 0 ${zzlo}   
+create_box      3 solid bond/types 1 extra/bond/per/atom 1 
+create_atoms	1 region solid
+
+change_box      all z final 0 ${zzhi} boundary p p p set units lattice
+
+molecule        test dipole.mol
+
+region          fluidd block ${xxlo} ${xxhi} ${yylo} ${yyhi} 3 27 
+create_atoms    0 random 5000 346844 fluidd mol test 454756 overlap 0.05
+
+region          solid2 block ${xxlo} ${xxhi} ${yylo} ${yyhi} 37.5 ${zzhi} 
+create_atoms	1 region solid2
+
+variable	eps_ff1 equal 1
+variable        eps_ss equal ${eps_ff1}*0.001
+variable	r_cutoff equal ${sig}*4.0
+pair_style      lj/cut/coul/cut ${r_cutoff}
+pair_coeff      1 1 ${eps_ss} ${sig}
+pair_coeff      1 2 0.5 1.0
+pair_coeff      2 2 ${eps_ff1} ${sig}
+pair_coeff      3 * 0.0 0.0
+pair_modify     mix arithmetic
+
+bond_coeff 1 10000.0 0.5
+
+set type 2 charge  0.2    
+set type 3 charge -0.2    
+
+mass   1  1.0
+mass   2  1.0
+mass   3  0.0625
+
+group           ele type 1
+group           dip type 2 3
+
+# Energy minimization
+fix            freeze ele setforce 0.0 0.0 0.0
+minimize       1.0e-4 1.0e-6 100 1000
+unfix          freeze
+
+reset_timestep  0
+#NVT
+timestep        0.0004
+velocity       dip create ${tmpf} 46542
+dump           system all atom 1000 dump_in.lammpstrj
+thermo          1000
+fix             1 dip langevin ${tmpf} ${tmpf} 1.0 354135
+fix             2 dip nve
+fix             3 dip shake 0.0001 20 0 b 1
+run            100000
+write_data      "data_init.final"
+
+
+# Delete log.lammps files
+shell           rm log.lammps

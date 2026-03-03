@@ -1,0 +1,61 @@
+log				log.prod
+
+#----------------------#
+#----Production run----#
+#----------------------#
+
+
+variable        tmpf         equal 0.825
+units           lj
+atom_style 	full     
+bond_style      harmonic
+boundary        p p f
+variable		sig equal 1
+variable	r_cutoff equal ${sig}*4.0
+pair_style      lj/cut/coul/long ${r_cutoff} ${r_cutoff}
+kspace_style    pppm/electrode 1e-4
+kspace_modify   slab 3.0
+read_data         "data.final"
+
+group           ele type 1
+group           dip  type 2 3 
+
+variable	eps_ff1 equal 1
+variable        eps_ss equal ${eps_ff1}*100
+pair_coeff      1 1 ${eps_ss} ${sig}
+pair_coeff      1 2 0.5 1.0
+pair_coeff      2 2 ${eps_ff1} ${sig}
+pair_coeff      3 * 0.0 0.0
+
+set type 2 charge  0.2    
+set type 3 charge -0.2    
+
+
+timestep        0.0004
+reset_timestep  0
+
+dump           system all atom 100000 dump2.lammpstrj
+
+compute        tempd dip temp
+thermo          1000
+thermo_style    custom step c_tempd press
+variable        current_step equal step
+
+#sampling 
+compute charge1 dip property/atom q
+compute cc1 dip chunk/atom bin/1d z lower 0.03 bound z 2.0 28.0 units box
+fix myac1 dip ave/chunk 1 1000000 1000000 cc1 c_charge1 norm none file all_charge_profile.dat
+fix myac4 dip ave/chunk 1 1000000 1000000 cc1 density/number norm none file all_density_profile.dat
+
+fix             1 dip langevin ${tmpf} ${tmpf} 1.0 354135
+fix             2 dip nve
+fix             3 dip shake 0.0001 20 0 b 1
+
+run             6000000 
+
+
+
+write_data      data.production nocoeff nofix
+
+
+shell           rm log.lammps
